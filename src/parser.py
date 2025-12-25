@@ -16,26 +16,34 @@ class Parser:
             soup = BeautifulSoup(html_content, 'html.parser')
             target_path = path_resolver_func(Path("."), current_url) # Get "virtual" local path relative to root
             
-            for a_tag in soup.find_all('a', href=True):
-                href = a_tag['href']
-                if href.startswith('#') or href.startswith('javascript:'):
-                    continue
+            # Helper to process tags
+            def process_tag(tag, attr):
+                url = tag.get(attr)
+                if not url or url.startswith('#') or url.startswith('javascript:'):
+                    return
                 
-                full_url = urljoin(current_url, href)
-                
-                # Resolve the local path for the target URL
+                full_url = urljoin(current_url, url)
+                # Resolve local path
                 link_path = path_resolver_func(Path("."), full_url)
                 
-                # Calculate relative path from current page to target page
-                # target_path.parent is the directory containing the current page
                 try:
                     rel_path = os.path.relpath(link_path, target_path.parent)
-                    # Force forward slashes for HTML links
                     rel_path = rel_path.replace(os.sep, '/')
-                    # Update href
-                    a_tag['href'] = rel_path
+                    tag[attr] = rel_path
                 except ValueError:
-                    pass # Keep original if relpath fails (e.g. different drives on Windows, unlikely here)
+                    pass
+
+            # Rewrite <a> tags (href)
+            for tag in soup.find_all('a', href=True):
+                process_tag(tag, 'href')
+                
+            # Rewrite <img> and <script> (src)
+            for tag in soup.find_all(['img', 'script'], src=True):
+                process_tag(tag, 'src')
+                
+            # Rewrite <link> (href, usually stylesheets)
+            for tag in soup.find_all('link', href=True):
+                process_tag(tag, 'href')
                     
             return str(soup)
             
@@ -43,6 +51,26 @@ class Parser:
             # If parsing fails, return original content
             return html_content
             
+    def extract_assets(self, html_content: str, base_url: str) -> Set[str]:
+        """Extract asset URLs (img, script, css) from HTML."""
+        assets = set()
+        try:
+            soup = BeautifulSoup(html_content, 'html.parser')
+            
+            # Images and Scripts
+            for tag in soup.find_all(['img', 'script'], src=True):
+                url = tag.get('src')
+                if url and not url.startswith('data:'):
+                    assets.add(urljoin(base_url, url))
+                    
+            # Stylesheets
+            for tag in soup.find_all('link', rel='stylesheet', href=True):
+                assets.add(urljoin(base_url, tag.get('href')))
+                
+        except Exception:
+            pass
+        return assets
+
     def extract_links(self, html_content: str, base_url: str) -> Set[str]:
         """Extract all valid links from HTML content."""
         links = set()

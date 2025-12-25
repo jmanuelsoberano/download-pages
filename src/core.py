@@ -60,14 +60,45 @@ class Spider:
                 )
                 content_to_save = rewritten_html.encode('utf-8') # Re-encode to bytes
                 
-                # Extract links for crawling (on original text or rewritten? Original is safer for crawling logic)
-                links = self.parser.extract_links(response.text, current_url)
-                
-                for link in links:
-                    if link not in self.visited and is_valid_url(link):
-                         if self._should_follow(current_url, link):
-                             self.visited.add(link)
-                             self.queue.append((link, current_depth + 1))
+                # Extract and queue assets
+                assets = self.parser.extract_assets(response.text, current_url)
+                for asset in assets:
+                    if asset not in self.visited:
+                        # Queue asset with same depth or depth=MAX to ensure download?
+                        # Assets should just be downloaded. 
+                        # We can abuse queue with a special depth indicator or just checking logic?
+                        # Let's add them with current_depth + 1 but handle them as assets?
+                        # Actually if we just add them to queue, they will be fetched.
+                        # If their content type is not HTML, they won't be parsed for links.
+                        # Only risk is if an asset IS html (unlikely for img/css tags) or if max depth is reached.
+                        # If max depth reached, we STILL want the assets for THIS page.
+                        # So assets should be queued with priority or ignore depth check?
+                        # Or we just download them immediately inline?
+                        # Inline download simplifies things but blocks.
+                        # Queueing is better. Let's add them to queue with a flag? 
+                        # Python's deque stores tuples. We can store (url, depth, is_asset).
+                        # Refactor queue to store (url, depth, check_depth)
+                        # If check_depth=False, we download regardless of depth config.
+                        
+                        # But wait, cleaner way:
+                        # Just queue them. The 'depth' check is at start of loop.
+                        # If we are at depth 1 (max 1), we parse page 1.
+                        # Assets of page 1 need to be downloaded.
+                        # If we queue them with depth 1, they pass check.
+                        # They are fetched. Content type check prevents further parsing (css/js/img).
+                        # So just queueing them with current_depth is enough!
+                        if self._should_follow(current_url, asset):
+                             self.visited.add(asset)
+                             self.queue.append((asset, current_depth)) # Same depth as parent so it passes check if parent did
+
+                # Extract links for crawling
+                if current_depth < self.config.depth:
+                    links = self.parser.extract_links(response.text, current_url)
+                    for link in links:
+                        if link not in self.visited and is_valid_url(link):
+                             if self._should_follow(current_url, link):
+                                 self.visited.add(link)
+                                 self.queue.append((link, current_depth + 1))
             
             self.downloader.save_content(content_to_save, save_path)
 
