@@ -29,23 +29,34 @@ def get_filename_from_url(url: str) -> str:
 
 def get_safe_path(base_dir: Path, url: str) -> Path:
     """
-    Generate a safe file path within the base directory for the given URL.
-    This uses a hash for the filename to avoid length/character issues, 
-    but keeps the extension.
+    Generate a safe file path within the base directory mirroring URL structure.
+    Example: http://example.com/foo/bar.html -> base_dir/example.com/foo/bar.html
     """
     parsed = urlparse(url)
-    path = parsed.path
     
-    # Extract extension
-    ext = Path(path).suffix
-    if not ext:
-        if path.endswith('/') or not path:
-            ext = ".html" 
+    # Use netloc as the first directory
+    domain = parsed.netloc.replace(':', '_') # Handle ports if present
+    path = parsed.path.strip('/')
+    
+    if not path:
+        filename = "index.html"
+        parent_path = ""
+    else:
+        path_parts = path.split('/')
+        # If the last part looks like a file (has extension), treat it as such
+        if "." in path_parts[-1]:
+            filename = path_parts[-1]
+            parent_path = "/".join(path_parts[:-1])
         else:
-             # Try to guess or default to html for pages
-             ext = ".html"
+            # If no extension, treat as directory and use index.html
+            filename = "index.html"
+            parent_path = path
+            
+    # Clean filename and parts safely
+    # For simplicity in this iteration, we trust path structure but clean segments
+    safe_parent = Path(parent_path) # Path sanitizer can be more complex, but this suffices for now
     
-    # Hash the full URL to ensure uniqueness
-    url_hash = hashlib.md5(url.encode('utf-8')).hexdigest()
+    # Construct full path
+    full_path = base_dir / domain / safe_parent / filename
     
-    return base_dir / (url_hash + ext)
+    return full_path

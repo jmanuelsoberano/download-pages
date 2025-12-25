@@ -1,5 +1,6 @@
 import unittest
 from src.parser import Parser
+from pathlib import Path
 
 class TestParser(unittest.TestCase):
     def setUp(self):
@@ -25,6 +26,33 @@ class TestParser(unittest.TestCase):
             "http://example.com/page3"
         }
         self.assertEqual(links, expected)
+
+    def test_rewrite_links(self):
+        html = '<html><a href="page2.html">Link</a></html>'
+        current_url = "http://example.com/index.html"
+        
+        # Mock resolver: just return a dummy path
+        def mock_resolver(base, url):
+            if url.endswith("index.html"):
+                return Path("base/index.html")
+            return Path("base/page2.html")
+            
+        rewritten = self.parser.rewrite_links(html, current_url, mock_resolver)
+        self.assertIn('href="page2.html"', rewritten) # relative path from base/index.html to base/page2.html is page2.html
+
+    def test_rewrite_links_deep(self):
+        html = '<html><a href="../page3.html">Link</a></html>'
+        current_url = "http://example.com/foo/bar.html"
+        
+        # Mock resolver
+        def mock_resolver(base, url):
+            if "bar.html" in url: return Path("base/foo/bar.html")
+            if "page3.html" in url: return Path("base/page3.html")
+            return Path("base/unknown")
+            
+        rewritten = self.parser.rewrite_links(html, current_url, mock_resolver)
+        # relative from base/foo/ to base/page3.html should be ../page3.html
+        self.assertIn('href="../page3.html"', rewritten)
 
 if __name__ == '__main__':
     unittest.main()

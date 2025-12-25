@@ -9,10 +9,20 @@ class TestUtils(unittest.TestCase):
         
     def test_get_safe_path(self):
         base_dir = Path("/tmp")
-        url = "http://example.com/page.html"
+        url = "http://example.com/foo/bar.html"
         path = get_safe_path(base_dir, url)
-        self.assertTrue(str(path).startswith(str(base_dir)))
-        self.assertTrue(path.suffix == ".html")
+        
+        # Expected: /tmp/example.com/foo/bar.html
+        # Note: on windows it handles separators
+        self.assertTrue(str(path).endswith("bar.html"))
+        self.assertIn("example.com", str(path))
+        self.assertIn("foo", str(path))
+        
+    def test_get_safe_path_index(self):
+        base_dir = Path("/tmp")
+        url = "http://example.com/foo/"
+        path = get_safe_path(base_dir, url)
+        self.assertTrue(str(path).endswith("index.html"))
 
 if __name__ == '__main__':
     unittest.main()

@@ -40,31 +40,36 @@ class Spider:
                 continue
                 
             # Determine save path
-            # Strategy: Save everything flat with hashed names for safety in this version,
-            # or try to respect path. The utils.get_safe_path does a mix.
             save_path = get_safe_path(self.config.output_dir, current_url)
-            self.downloader.save_content(response.content, save_path)
             
-            # Parse for more links if we haven't reached max depth
-            if current_depth < self.config.depth:
-                # We only parse HTML content
-                content_type = response.headers.get('Content-Type', '')
-                if 'text/html' in content_type:
-                    links = self.parser.extract_links(response.text, current_url)
-                    
-                    for link in links:
-                        if link not in self.visited and is_valid_url(link):
-                             # Basic domain constraint can be added here if we want to stay within domain
-                             # For now, let's assume we want to download strictly what links point to, 
-                             # but usually people want to stay on the same domain.
-                             # Let's add a loose constraints: same netloc?
-                             # The prompt said "descargue todo su contenido (como una telaraña)". 
-                             # Usually implies staying on the site.
-                             # Let's check netloc.
-                             
-                             if self._should_follow(current_url, link):
-                                 self.visited.add(link)
-                                 self.queue.append((link, current_depth + 1))
+            content_to_save = response.content
+            
+            # If HTML, rewrite links before saving
+            content_type = response.headers.get('Content-Type', '')
+            if 'text/html' in content_type:
+                # Rewrite links
+                # We pass get_safe_path but partially applied with output_dir is implicit logic, 
+                # but parser needs (base_dir, url) -> path.
+                # We can use a lambda.
+                path_resolver = lambda base, url: get_safe_path(base, url)
+                
+                rewritten_html = self.parser.rewrite_links(
+                    response.text, 
+                    current_url, 
+                    path_resolver
+                )
+                content_to_save = rewritten_html.encode('utf-8') # Re-encode to bytes
+                
+                # Extract links for crawling (on original text or rewritten? Original is safer for crawling logic)
+                links = self.parser.extract_links(response.text, current_url)
+                
+                for link in links:
+                    if link not in self.visited and is_valid_url(link):
+                         if self._should_follow(current_url, link):
+                             self.visited.add(link)
+                             self.queue.append((link, current_depth + 1))
+            
+            self.downloader.save_content(content_to_save, save_path)
 
     def _should_follow(self, base_url: str, target_url: str) -> bool:
         """Decide if we should follow the link."""
